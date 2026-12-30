@@ -1,0 +1,40 @@
+namespace glyphs
+
+test "an outline yields a tightly packed mask with coverage" {
+    provide { Rasterizer } {
+        let tile = render("A", 28, "DejaVu Sans")?
+        assert !tile.color && tile.ppem == 28
+        let data = tile.pixels.view_of()
+        assert data.len == tile.width.to_u64()*tile.height.to_u64()*4
+        let covered = false
+        for i in 0..data.len/4 {
+            assert data[i*4] == data[i*4+3]
+            if data[i*4+3] > 0 { covered = true }
+        }
+        assert covered
+    }
+}
+
+test "Noto emoji sequences produce genuine color" {
+    provide { Rasterizer } {
+        for s in ["✅", "👩🏽‍💻", "🇯🇵", "1\u{fe0f}\u{20e3}"] {
+            let bitmap = render(s, 27, "Noto Color Emoji")?
+            assert bitmap.color && bitmap.ppem > 0
+            let pixels = bitmap.pixels.view_of()
+            let chroma = false
+            for i in 0..pixels.len/4 {
+                let j = i*4
+                if pixels[j] != pixels[j+2] || pixels[j] != pixels[j+1] { chroma = true }
+                assert pixels[j] <= pixels[j+3] && pixels[j+1] <= pixels[j+3] && pixels[j+2] <= pixels[j+3]
+            }
+            assert chroma
+        }
+    }
+}
+
+test "reject empty, zero-size, multi-grapheme and embedded NUL" {
+    provide { Rasterizer } {
+        for s in ["", "two", "\0"] { assert (try render(s, 12)).ok() is .None }
+        assert (try render("A", 0)).ok() is .None
+    }
+}

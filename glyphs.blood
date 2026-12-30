@@ -1,0 +1,47 @@
+namespace glyphs
+
+@repr(C)
+@derive(Copy)
+priv struct ResultInfo {
+    priv width: u32 = 0, priv height: u32 = 0
+    priv left: i32 = 0, priv top: i32 = 0
+    priv ppem: u32 = 0, priv color: u32 = 0
+}
+
+pub shareable extern service Rasterizer {
+    priv fn load(family: std.ffi.CStr, text: std.ffi.CStr, px: u32, mut info: ResultInfo) -> u64 = "bglyph_load"
+    priv fn copy(handle: u64, @ptr mut out: [u8], bytes: u64) = "bglyph_copy"
+    priv fn release(handle: u64) = "bglyph_release"
+}
+
+@derive(Copy, Show, Eq)
+pub enum Error { InvalidInput, Unavailable }
+
+/// Tightly packed premultiplied RGBA pixels. A mask has white ink before
+/// premultiplication. Bearings are relative to the origin on the baseline.
+pub struct Bitmap {
+    pub pixels: std.bytes.Bytes
+    pub width: u32, pub height: u32
+    pub left: i32, pub top: i32
+    pub ppem: u32, pub color: bool
+}
+
+/// Resolve exactly one visible grapheme rendered as a single shaped glyph.
+/// For a bitmap strike scale all output metrics by requested_px / ppem.
+pub fn render(cluster: str, px: u32, family: str = "monospace") -> Bitmap needs { Rasterizer } fails { Error } {
+    if px == 0 || px > 512 || cluster.is_empty() || cluster.len() > 512 || family.len() > 256 || std.text.next_grapheme(cluster, 0) != cluster.len() { fail .InvalidInput }
+    let info = ResultInfo {}
+    let result = 0u64
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(family) ?? fail Error.InvalidInput
+        let text = std.ffi.CStr.from_str(cluster) ?? fail Error.InvalidInput
+        result = Rasterizer.load(name, text, px, mut info)
+    }
+    if result == 0 { fail .Unavailable }
+    defer Rasterizer.release(result)
+    let n = info.width.to_u64() * info.height.to_u64() * 4
+    let pixels = std.bytes.Bytes.zeroed(n)
+    let out = pixels.slice_mut(0, n)
+    Rasterizer.copy(result, mut out, n)
+    Bitmap { pixels: move pixels, width: info.width, height: info.height, left: info.left, top: info.top, ppem: info.ppem, color: info.color != 0 }
+}
