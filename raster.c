@@ -71,6 +71,11 @@ static tile *shape(FT_Face face, const char *text, unsigned px, metrics *info) {
     if (FT_Select_Charmap(face, FT_ENCODING_UNICODE) || !select_size(face, px) || !face->size->metrics.y_ppem) return NULL;
     hb_font_t *font = hb_ft_font_create_referenced(face);
     hb_buffer_t *buf = hb_buffer_create();
+    if (!font || !buf) {
+        if (buf) hb_buffer_destroy(buf);
+        if (font) hb_font_destroy(font);
+        return NULL;
+    }
     hb_buffer_add_utf8(buf, text, -1, 0, -1);
     hb_buffer_guess_segment_properties(buf);
     hb_buffer_set_flags(buf, HB_BUFFER_FLAG_REMOVE_DEFAULT_IGNORABLES);
@@ -89,6 +94,7 @@ static tile *shape(FT_Face face, const char *text, unsigned px, metrics *info) {
 uint64_t bglyph_load(const char *family, const char *text, uint32_t px, metrics *info) {
     FcChar32 first;
     if (FcUtf8ToUcs4((const FcChar8 *)text, &first, (int)strlen(text)) <= 0) return 0;
+    if (!FcInit()) return 0;
     FT_Library lib;
     if (FT_Init_FreeType(&lib)) return 0;
     tile *image = NULL;
@@ -125,6 +131,6 @@ uint64_t bglyph_load(const char *family, const char *text, uint32_t px, metrics 
 }
 void bglyph_copy(uint64_t ref, uint8_t *dst, uint64_t len) {
     const tile *src = (const tile *)(uintptr_t)ref;
-    if (len == src->length) memcpy(dst, src->bytes, src->length);
+    if (src && len == src->length) memcpy(dst, src->bytes, src->length);
 }
 void bglyph_release(uint64_t ref) { free((void *)(uintptr_t)ref); }
